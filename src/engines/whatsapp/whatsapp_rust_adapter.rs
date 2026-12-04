@@ -1768,7 +1768,8 @@ async fn convert_inbound_message(
         });
     }
 
-    if msg.sticker_message.as_option().is_some() {
+    if let Some(sticker) = msg.sticker_message.as_option() {
+        let bytes_opt = download_media_bytes(client, sticker).await;
         return Some(InboundMessage {
             external_id,
             chat_jid,
@@ -1783,7 +1784,16 @@ async fn convert_inbound_message(
             message_type: "sticker".to_string(),
             text_body: None,
             caption: None,
-            media: None,
+            media: bytes_opt.map(|bytes| InboundMedia {
+                kind: MediaKind::Sticker,
+                mime_type: sticker
+                    .mimetype
+                    .clone()
+                    .unwrap_or_else(|| "image/webp".to_string()),
+                filename: None,
+                bytes,
+                is_voice_note: false,
+            }),
             timestamp,
         });
     }
