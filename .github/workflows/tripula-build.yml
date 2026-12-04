@@ -1,0 +1,56 @@
+name: Tripula build
+
+# The Relay Tripula ships inside its app (github.com/nicocelli/tucano, scripts/relay.mjs): built here for
+# the systems a Mac can't build it for, and attached to a release named after the tag. Tripula pins the
+# tag and each file's SHA-256.
+
+on:
+  push:
+    tags: ["tripula-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        run: rustup show
+
+      # Its web console goes inside the binary (rust-embed); Tripula never shows it.
+      - name: Console stub
+        shell: bash
+        run: |
+          mkdir -p console/dist
+          [ -f console/dist/index.html ] || echo '<!doctype html><title>Softagon Relay</title><p>This Relay runs inside Tripula; it has no console.</p>' > console/dist/index.html
+
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/x86_64-pc-windows-msvc/release/softagon-relay.exe dist/softagon-relay-win-x64.exe
+          (cd dist && sha256sum softagon-relay-win-x64.exe > softagon-relay-win-x64.exe.sha256)
+          cat dist/*.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softagon-relay-win-x64
+          path: dist/*
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "The Relay inside Tripula, built from ${GITHUB_SHA}." --prerelease
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
